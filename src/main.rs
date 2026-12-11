@@ -7,7 +7,7 @@ use clap::{Parser, ValueEnum};
 
 #[derive(Clone, Debug, ValueEnum)]
 enum Language {
-    TypeScript,
+    Typescript,
 }
 
 #[derive(Parser)]
@@ -26,11 +26,12 @@ struct Args {
 }
 
 pub fn main() {
-    let argv = Cli::parse();
+    let args = Args::parse();
 
-    match cli.language {
-        language::TypeScript => {
+    match args.language {
+        Some(Language::Typescript) => {
             unimplemented!()
         }
+        None => {}
     }
 }
