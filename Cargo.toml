@@ -3,7 +3,7 @@ name = "exceptional"
 version = "0.0.0"
 authors = ["Starz0r"]
 edition = "2021"
-rust-version = "1.66.0"
+rust-version = "1.70.0"
 build = "build.rs"
 resolver = "1"
 exclude = [".\\github\\*"]
@@ -139,3 +139,15 @@ harness = false
 
 [dependencies]
 clap = { version = "=4.3.24", features = ["derive"] }
+oxc_allocator = "=0.6.0"
+oxc_ast = "=0.6.0"
+oxc_diagnostics = "=0.6.0"
+oxc_parser = "=0.6.0"
+oxc_semantic = "=0.6.0"
+oxc_span = "=0.6.0"
+oxc_syntax = "=0.6.0"
+oxc_resolver = "=1.7.0"
+package-json = "=0.4.0"
+pnp = "=0.7.2"
+glob = "=0.3.1"
+comment-parser = "=0.1.0"
