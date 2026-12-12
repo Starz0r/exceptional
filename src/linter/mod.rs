@@ -4,7 +4,9 @@ License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 pub mod analyzer;
+pub mod flow;
 pub mod line_index;
+pub mod modules;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -14,9 +16,9 @@ use oxc_diagnostics::Error as Diagnostic;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::language::Language;
 use crate::report::UncaughtExceptionReport;
-use analyzer::ThrowAnalyzer;
+use analyzer::UNKNOWN_ERROR;
+use flow::Binding;
 use line_index::LineIndex;
 
 #[derive(Debug)]
@@ -48,40 +50,16 @@ pub fn lint_str(
     absolute_path: PathBuf,
     relative_path: PathBuf,
 ) -> Result<Vec<UncaughtExceptionReport>, LintError> {
-    let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source, source_type).parse();
-    if !ret.errors.is_empty() {
-        return Err(LintError::Parse(ret.errors));
-    }
-    let program = allocator.alloc(ret.program);
-
-    let analysis = ThrowAnalyzer::new().analyze(program);
-
-    let line_index = LineIndex::new(source);
-    let language = Language::from_source_type(&source_type);
-    let mut reports = Vec::new();
-    for call in &analysis.call_sites {
-        if call.silenced {
-            continue;
-        }
-        if let Some(types) = analysis.throwers.get(&call.callee) {
-            if types.is_empty() {
-                continue;
-            }
-            let (line, column) = line_index.line_column(call.span.start);
-            reports.push(UncaughtExceptionReport {
-                line,
-                column,
-                relative_path: relative_path.clone(),
-                absolute_path: absolute_path.clone(),
-                language,
-                uncaught_errors: dedup(types),
-                enclosing_function: call.enclosing.clone(),
-                callee: call.callee.clone(),
-            });
+    {
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, source, source_type.clone()).parse();
+        if !ret.errors.is_empty() {
+            return Err(LintError::Parse(ret.errors));
         }
     }
-    Ok(reports)
+
+    let module_set = modules::load(source, source_type, absolute_path, relative_path);
+    Ok(run_lint(&module_set))
 }
 
 pub fn lint_path(path: &Path) -> Result<Vec<UncaughtExceptionReport>, LintError> {
@@ -92,8 +70,8 @@ pub fn lint_path(path: &Path) -> Result<Vec<UncaughtExceptionReport>, LintError>
         .unwrap_or_else(|| absolute_path.clone());
 
     let source = std::fs::read_to_string(&absolute_path).map_err(LintError::Io)?;
-    let source_type =
-        SourceType::from_path(&absolute_path).map_err(|_| LintError::UnsupportedExtension(absolute_path.clone()))?;
+    let source_type = SourceType::from_path(&absolute_path)
+        .map_err(|_| LintError::UnsupportedExtension(absolute_path.clone()))?;
 
     lint_str(&source, source_type, absolute_path, relative_path)
 }
@@ -117,15 +95,48 @@ pub fn lint_path_as(
     lint_str(&source, source_type, absolute_path, relative_path)
 }
 
-fn dedup(types: &[String]) -> Vec<String> {
-    let mut unique = Vec::with_capacity(types.len());
-    for error_type in types {
-        if !unique.contains(error_type) {
-            unique.push(error_type.clone());
+fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
+    let analyses: Vec<analyzer::ModuleAnalysis> =
+        module_set.modules.iter().map(|module| module.analysis.clone()).collect();
+    let bindings: Vec<HashMap<String, Binding>> =
+        module_set.modules.iter().map(|module| module.bindings.clone()).collect();
+    let escaping = flow::escaping_sets(&flow::FlowInput { modules: &analyses, bindings: &bindings });
+
+    let mut reports = Vec::new();
+    for module in &module_set.modules {
+        let line_index = LineIndex::new(&module.source);
+        for site in &module.analysis.call_sites {
+            if site.silenced {
+                continue;
+            }
+            let uncaught_errors = match module.bindings.get(&site.callee) {
+                Some(Binding::Internal(node)) => escaping.get(node).cloned().unwrap_or_default(),
+                // External errors propagate to owned call sites; their own
+                // sources are never reported on (Orphan Rule).
+                Some(Binding::External) => vec![String::from(UNKNOWN_ERROR)],
+                None => continue,
+            };
+            if uncaught_errors.is_empty() {
+                continue;
+            }
+            let (line, column) = line_index.line_column(site.span.start);
+            reports.push(UncaughtExceptionReport {
+                line,
+                column,
+                relative_path: module.relative_path.clone(),
+                absolute_path: module.absolute_path.clone(),
+                language: module.language,
+                uncaught_errors,
+                enclosing_function: site.enclosing.clone(),
+                callee: site.callee.clone(),
+            });
         }
     }
-    unique
+    reports
 }
+
+use crate::language::Language;
+use std::collections::HashMap;
 
 #[cfg(test)]
 mod tests {
@@ -158,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn calls_are_not_flagged_transitively() {
+    fn nested_callers_propagate_errors() {
         let source = "\
 function foo() {
 \tbar();
@@ -170,10 +181,17 @@ function baz() {
 \tthrow new Error();
 }";
         let reports = lint_js(source);
-        assert_eq!(reports.len(), 1);
-        assert_eq!(reports[0].callee, "baz");
-        assert_eq!(reports[0].enclosing_function.as_deref(), Some("bar"));
-        assert_eq!(reports[0].line, 5);
+        assert_eq!(reports.len(), 2, "nested uncaught callers are both flagged");
+
+        assert_eq!(reports[0].callee, "bar");
+        assert_eq!(reports[0].enclosing_function.as_deref(), Some("foo"));
+        assert_eq!(reports[0].line, 2);
+        assert_eq!(reports[0].uncaught_errors, vec!["Error".to_string()]);
+
+        assert_eq!(reports[1].callee, "baz");
+        assert_eq!(reports[1].enclosing_function.as_deref(), Some("bar"));
+        assert_eq!(reports[1].line, 5);
+        assert_eq!(reports[1].uncaught_errors, vec!["Error".to_string()]);
     }
 
     #[test]
@@ -212,6 +230,46 @@ function bar() {
 \tthrow new Error();
 }";
         assert_eq!(lint_js(source).len(), 1);
+    }
+
+    #[test]
+    fn rethrowing_site_stays_silent_but_function_becomes_a_thrower() {
+        let source = "\
+function foo() {
+\ttry {
+\t\tbar();
+\t} catch (error) {
+\t\tthrow error;
+\t}
+}
+function bar() {
+\tthrow new Error();
+}";
+        assert!(lint_js(source).is_empty(), "rethrow inside the handler is fine");
+    }
+
+    #[test]
+    fn caller_of_rethrower_must_catch() {
+        let source = "\
+function foo() {
+\tbar();
+}
+function bar() {
+\ttry {
+\t\tbaz();
+\t} catch (error) {
+\t\tthrow error;
+\t}
+}
+function baz() {
+\tthrow new Error();
+}";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].callee, "bar");
+        assert_eq!(reports[0].enclosing_function.as_deref(), Some("foo"));
+        assert_eq!(reports[0].line, 2);
+        assert_eq!(reports[0].uncaught_errors, vec!["Error".to_string()]);
     }
 
     #[test]
@@ -264,7 +322,7 @@ function bar() {
     #[test]
     fn throws_belong_to_their_own_function() {
         // The throw inside the arrow belongs to `inner`; `bar` itself throws
-        // nothing, so the `bar()` call is not flagged.
+        // and calls nothing, so the `bar()` call is not flagged.
         let source = "\
 function foo() {
 \tbar();
@@ -318,6 +376,22 @@ function foo() {
     }
 
     #[test]
+    fn recursive_call_cycles_terminate() {
+        let source = "\
+function a() {
+\tb();
+}
+function b() {
+\ta();
+\tthrow new Error();
+}
+a();";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 3);
+        assert!(reports.iter().all(|report| report.uncaught_errors == vec!["Error".to_string()]));
+    }
+
+    #[test]
     fn typescript_is_recognized() {
         let source = "function bar(): never {\n\tthrow new Error();\n}\nfunction foo() {\n\tbar();\n}\nfoo();";
         let source_type = SourceType::from_path("fixture.ts").unwrap();
@@ -328,12 +402,15 @@ function foo() {
             PathBuf::from("fixture.ts"),
         )
         .expect("parses");
-        // `foo()` itself throws nothing directly, so the top-level call is
-        // not flagged under the non-transitive rule.
-        assert_eq!(reports.len(), 1);
+        // `bar()` inside foo, and `foo()` at the top level now that foo
+        // propagates bar's error.
+        assert_eq!(reports.len(), 2);
         assert_eq!(reports[0].language, Language::TypeScript);
         assert_eq!(reports[0].callee, "bar");
         assert_eq!(reports[0].enclosing_function.as_deref(), Some("foo"));
         assert_eq!(reports[0].line, 5);
+        assert_eq!(reports[1].callee, "foo");
+        assert_eq!(reports[1].enclosing_function, None);
+        assert_eq!(reports[1].line, 7);
     }
 }

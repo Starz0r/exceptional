@@ -13,13 +13,22 @@ use oxc_span::{Atom, Span};
 
 pub const UNKNOWN_ERROR: &str = "unknown";
 
-#[derive(Debug, Default)]
-pub struct Analysis {
-    pub throwers: HashMap<String, Vec<String>>,
-    pub call_sites: Vec<CallSite>,
+#[derive(Debug, Clone)]
+pub enum RawItem {
+    Throw(String),
+    Call { callee: String, silenced: bool },
+    Rethrow { scope: usize },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
+pub struct ModuleAnalysis {
+    pub functions: HashMap<String, Vec<RawItem>>,
+    pub scopes: Vec<Vec<RawItem>>,
+    pub call_sites: Vec<CallSite>,
+    pub imports: Vec<ImportBinding>,
+}
+
+#[derive(Debug, Clone)]
 pub struct CallSite {
     pub callee: String,
     pub span: Span,
@@ -27,18 +36,36 @@ pub struct CallSite {
     pub silenced: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct ImportBinding {
+    pub local_name: String,
+    pub imported_name: Option<String>,
+    pub source: String,
+}
+
 #[derive(Debug)]
 struct Frame {
     name: Option<String>,
-    throws: Vec<String>,
+    items: Vec<RawItem>,
     saved_suppress: u32,
+    saved_scope_depth: usize,
+}
+
+#[derive(Debug)]
+struct HandlerContext {
+    scope: usize,
+    param: Option<String>,
 }
 
 #[derive(Debug, Default)]
 pub struct ThrowAnalyzer {
     frames: Vec<Frame>,
-    throwers: HashMap<String, Vec<String>>,
+    functions: HashMap<String, Vec<RawItem>>,
+    scopes: Vec<Vec<RawItem>>,
+    scope_stack: Vec<usize>,
+    handler_stack: Vec<HandlerContext>,
     call_sites: Vec<CallSite>,
+    imports: Vec<ImportBinding>,
     pending_name: Option<String>,
     suppress: u32,
 }
@@ -48,25 +75,41 @@ impl ThrowAnalyzer {
         Self::default()
     }
 
-    pub fn analyze<'a>(&mut self, program: &ast::Program<'a>) -> Analysis {
+    pub fn analyze<'a>(&mut self, program: &ast::Program<'a>) -> ModuleAnalysis {
         self.visit_program(program);
-        Analysis {
-            throwers: std::mem::take(&mut self.throwers),
+        ModuleAnalysis {
+            functions: std::mem::take(&mut self.functions),
+            scopes: std::mem::take(&mut self.scopes),
             call_sites: std::mem::take(&mut self.call_sites),
+            imports: std::mem::take(&mut self.imports),
         }
     }
 
     fn enter_function(&mut self, name: Option<String>) {
         let saved_suppress = std::mem::replace(&mut self.suppress, 0);
-        self.frames.push(Frame { name, throws: Vec::new(), saved_suppress });
+        let saved_scope_depth = self.scope_stack.len();
+        self.scope_stack.clear();
+        self.frames.push(Frame { name, items: Vec::new(), saved_suppress, saved_scope_depth });
     }
 
     fn leave_function(&mut self) {
         let frame = self.frames.pop().expect("function frames are balanced");
         self.suppress = frame.saved_suppress;
+        self.scope_stack.truncate(frame.saved_scope_depth);
         if let Some(name) = frame.name {
-            if !frame.throws.is_empty() {
-                self.throwers.entry(name).or_default().extend(frame.throws);
+            if !frame.items.is_empty() {
+                self.functions.entry(name).or_default().extend(frame.items);
+            }
+        }
+    }
+
+    fn record_item(&mut self, item: RawItem) {
+        if let Some(scope) = self.scope_stack.last() {
+            self.scopes[*scope].push(item.clone());
+        }
+        if self.suppress == 0 {
+            if let Some(frame) = self.frames.last_mut() {
+                frame.items.push(item);
             }
         }
     }
@@ -94,19 +137,49 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
         self.leave_function();
     }
 
-    fn visit_try_statement(&mut self, stmt: &ast::TryStatement<'a>) {
-        let caught = stmt.handler.is_some();
-        if caught {
-            self.suppress += 1;
+    fn visit_import_declaration(&mut self, decl: &ast::ImportDeclaration<'a>) {
+        let source = decl.source.value.to_string();
+        for specifier in decl.specifiers.iter().flatten() {
+            match specifier {
+                ast::ImportDeclarationSpecifier::ImportSpecifier(spec) => {
+                    let imported_name = match &spec.imported {
+                        ast::ModuleExportName::Identifier(ident) => Some(ident.name.to_string()),
+                        ast::ModuleExportName::StringLiteral(literal) => {
+                            Some(literal.value.to_string())
+                        }
+                    };
+                    self.imports.push(ImportBinding {
+                        local_name: spec.local.name.to_string(),
+                        imported_name,
+                        source: source.clone(),
+                    });
+                }
+                // Default and namespace imports carry no named export to
+                // resolve; treated as opaque (external) bindings.
+                _ => {}
+            }
         }
+    }
+
+    fn visit_try_statement(&mut self, stmt: &ast::TryStatement<'a>) {
+        let scope_index = stmt.handler.as_ref().map(|_| {
+            let index = self.scopes.len();
+            self.scopes.push(Vec::new());
+            self.scope_stack.push(index);
+            self.suppress += 1;
+            index
+        });
         self.visit_block_statement(&stmt.block);
-        if caught {
+        if scope_index.is_some() {
+            self.scope_stack.pop();
             self.suppress -= 1;
         }
-        // Throws and calls inside the handler/finalizer are not silenced by
-        // this try statement.
+        // The handler and finalizer are not silenced by this try statement.
         if let Some(handler) = &stmt.handler {
+            let param = handler.param.as_ref().and_then(binding_pattern_name);
+            self.handler_stack.push(HandlerContext { scope: scope_index.expect("handler implies scope"), param });
             self.visit_catch_clause(handler);
+            self.handler_stack.pop();
         }
         if let Some(finalizer) = &stmt.finalizer {
             self.visit_block_statement(finalizer);
@@ -114,22 +187,24 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
     }
 
     fn visit_throw_statement(&mut self, stmt: &ast::ThrowStatement<'a>) {
-        if self.suppress == 0 {
-            if let Some(frame) = self.frames.last_mut() {
-                frame.throws.push(thrown_type(&stmt.argument));
+        // `throw <catch param>` inside its own handler is a rethrow: the
+        // types bound to that handler flow out instead of a fresh type.
+        if let Some(handler) = self.handler_stack.last() {
+            if let Expression::Identifier(ident) = &stmt.argument {
+                if handler.param.as_deref() == Some(&*ident.name) {
+                    self.record_item(RawItem::Rethrow { scope: handler.scope });
+                    return;
+                }
             }
         }
+        self.record_item(RawItem::Throw(thrown_type(&stmt.argument)));
+        // The thrown expression itself may contain calls (`throw f()`).
         self.visit_expression(&stmt.argument);
     }
 
     fn visit_call_expression(&mut self, expr: &ast::CallExpression<'a>) {
         if let Some(callee) = identifier_callee(&expr.callee) {
-            self.call_sites.push(CallSite {
-                callee,
-                span: expr.span,
-                enclosing: self.frames.last().and_then(|f| f.name.clone()),
-                silenced: self.suppress > 0,
-            });
+            self.record_call_site(callee, expr.span);
         }
         self.visit_expression(&expr.callee);
         for argument in &expr.arguments {
@@ -139,12 +214,7 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
 
     fn visit_new_expression(&mut self, expr: &ast::NewExpression<'a>) {
         if let Some(callee) = identifier_callee(&expr.callee) {
-            self.call_sites.push(CallSite {
-                callee,
-                span: expr.span,
-                enclosing: self.frames.last().and_then(|f| f.name.clone()),
-                silenced: self.suppress > 0,
-            });
+            self.record_call_site(callee, expr.span);
         }
         self.visit_expression(&expr.callee);
         for argument in &expr.arguments {
@@ -169,9 +239,25 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
     }
 }
 
+impl ThrowAnalyzer {
+    fn record_call_site(&mut self, callee: String, span: Span) {
+        let silenced = self.suppress > 0;
+        let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
+        self.call_sites.push(CallSite { callee: callee.clone(), span, enclosing, silenced });
+        self.record_item(RawItem::Call { callee, silenced });
+    }
+}
+
 fn identifier_callee(callee: &Expression<'_>) -> Option<String> {
     match callee {
         Expression::Identifier(ident) => Some(ident.name.to_string()),
+        _ => None,
+    }
+}
+
+fn binding_pattern_name(pattern: &ast::BindingPattern<'_>) -> Option<String> {
+    match &pattern.kind {
+        ast::BindingPatternKind::BindingIdentifier(ident) => Some(ident.name.to_string()),
         _ => None,
     }
 }

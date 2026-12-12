@@ -3,6 +3,7 @@
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+
 use std::path::{Path, PathBuf};
 
 use exceptional::language::Language;
@@ -30,12 +31,19 @@ fn bare_call_to_throwing_function_is_reported() {
 }
 
 #[test]
-fn nested_callers_are_not_reported_transitively() {
+fn nested_callers_do_not_silence_errors() {
     let path = fixture("tests/001-javascript-bare2/main.js");
     let reports = linter::lint_path(&path).expect("fixture lints");
 
-    assert_eq!(reports.len(), 1, "only the baz() call inside bar is flagged");
+    assert_eq!(reports.len(), 2, "errors propagate through uncaught nested callers");
+
     let report = &reports[0];
+    assert_eq!(report.callee, "bar");
+    assert_eq!(report.enclosing_function.as_deref(), Some("foo"));
+    assert_eq!(report.line, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    let report = &reports[1];
     assert_eq!(report.callee, "baz");
     assert_eq!(report.enclosing_function.as_deref(), Some("bar"));
     assert_eq!(report.line, 6);
@@ -48,4 +56,66 @@ fn throwing_without_callers_reports_nothing() {
     let reports = linter::lint_path(&path).expect("fixture lints");
 
     assert!(reports.is_empty(), "throwing is fine when nobody calls foo");
+}
+
+#[test]
+fn rethrowing_inside_try_catch_is_fine() {
+    let path = fixture("tests/003-javascript-bare4/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert!(
+        reports.is_empty(),
+        "rethrowing in the handler is the user's explicit choice to propagate"
+    );
+}
+
+#[test]
+fn calling_a_rethrower_must_be_caught() {
+    let path = fixture("tests/004-javascript-bare5/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 1, "bar rethrows, so foo must catch it");
+    let report = &reports[0];
+    assert_eq!(report.callee, "bar");
+    assert_eq!(report.enclosing_function.as_deref(), Some("foo"));
+    assert_eq!(report.line, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()], "the rethrown type flows from baz");
+}
+
+#[test]
+fn internal_module_calls_are_reported() {
+    let path = fixture("tests/005-javascript-modules/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 1, "doError lives in an internal module we own");
+    let report = &reports[0];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("doSomething"));
+    assert_eq!(report.line, 4);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    assert_eq!(report.relative_path, Path::new("tests/005-javascript-modules/main.js"));
+}
+
+#[test]
+fn internal_nested_callers_across_modules_are_reported() {
+    let path = fixture("tests/006-javascript-modules2/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 2, "the internal chain maybeError -> doError is fully reported");
+
+    let report = &reports[0];
+    assert_eq!(report.callee, "maybeError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("doSomething"));
+    assert_eq!(report.relative_path, Path::new("tests/006-javascript-modules2/main.js"));
+    assert_eq!(report.line, 4);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    let report = &reports[1];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("maybeError"));
+    assert_eq!(report.relative_path, Path::new("tests/006-javascript-modules2/someModule.js"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
 }
