@@ -287,3 +287,54 @@ fn rejected_return_propagates_to_both_call_sites() {
     assert_eq!(report.column, 8);
     assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
 }
+
+#[test]
+fn typescript_files_are_parsed_and_analyzed() {
+    let path = fixture("tests/015-typescript-bare/main.ts");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 1);
+    let report = &reports[0];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    assert_eq!(report.language, Language::TypeScript);
+    assert_eq!(report.relative_path, Path::new("tests/015-typescript-bare/main.ts"));
+}
+
+#[test]
+fn custom_error_subclasses_report_their_names() {
+    let path = fixture("tests/016-typescript-multi/main.ts");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 3);
+
+    let report = &reports[0];
+    assert_eq!(report.callee, "foo");
+    assert_eq!(report.enclosing_function.as_deref(), Some("doWork"));
+    assert_eq!(report.line, 37);
+    assert_eq!(report.column, 3);
+    assert_eq!(report.uncaught_errors, vec!["FooError".to_string()]);
+
+    let report = &reports[1];
+    assert_eq!(report.callee, "bar");
+    assert_eq!(report.enclosing_function.as_deref(), Some("doWork"));
+    assert_eq!(report.line, 39);
+    assert_eq!(report.column, 3);
+    assert_eq!(report.uncaught_errors, vec!["BarError".to_string()]);
+
+    // doWork can throw either subclass depending on the branch, and both
+    // names flow to main's uncaught call site.
+    let report = &reports[2];
+    assert_eq!(report.callee, "doWork");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 44);
+    assert_eq!(report.column, 2);
+    assert_eq!(
+        report.uncaught_errors,
+        vec!["FooError".to_string(), "BarError".to_string()]
+    );
+    assert_eq!(report.language, Language::TypeScript);
+}
