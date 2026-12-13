@@ -119,3 +119,73 @@ fn internal_nested_callers_across_modules_are_reported() {
     assert_eq!(report.column, 2);
     assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
 }
+
+#[test]
+fn throwing_constructor_is_reported() {
+    let path = fixture("tests/007-javascript-constructor/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 1, "constructors can error, so `new Unconstructable()` is flagged");
+    let report = &reports[0];
+    assert_eq!(report.callee, "Unconstructable");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 8);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    assert_eq!(report.language, Language::JavaScript);
+}
+
+#[test]
+fn promise_without_rejection_handler_is_reported() {
+    let path = fixture("tests/008-javascript-promise/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        2,
+        "the unhandled promise and its executor's doError() call both report"
+    );
+
+    // The second promise: can reject, no rejection handler.
+    let report = &reports[0];
+    assert_eq!(report.callee, "Promise");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 13);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    // The first promise has a rejection handler, so only the second
+    // promise's executor call surfaces.
+    let report = &reports[1];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 14);
+    assert_eq!(report.column, 3);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}
+
+#[test]
+fn self_caught_promise_needs_no_rejection_handler() {
+    let path = fixture("tests/009-javascript-promise2/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        2,
+        "only the second promise reports: it self-catches nothing and has no rejection handler"
+    );
+
+    let report = &reports[0];
+    assert_eq!(report.callee, "Promise");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 14);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    let report = &reports[1];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 15);
+    assert_eq!(report.column, 3);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}

@@ -34,6 +34,15 @@ pub struct CallSite {
     pub span: Span,
     pub enclosing: Option<String>,
     pub silenced: bool,
+    pub executor_of: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PromiseRecord {
+    pub node: String,
+    pub span: Span,
+    pub enclosing: Option<String>,
+    pub handled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +58,7 @@ struct Frame {
     items: Vec<RawItem>,
     saved_suppress: u32,
     saved_scope_depth: usize,
+    executor_of: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -66,7 +76,11 @@ pub struct ThrowAnalyzer {
     handler_stack: Vec<HandlerContext>,
     call_sites: Vec<CallSite>,
     imports: Vec<ImportBinding>,
+    promises: Vec<PromiseRecord>,
+    promise_count: usize,
+    class_stack: Vec<Option<String>>,
     pending_name: Option<String>,
+    pending_executor: Option<usize>,
     suppress: u32,
 }
 
@@ -82,14 +96,15 @@ impl ThrowAnalyzer {
             scopes: std::mem::take(&mut self.scopes),
             call_sites: std::mem::take(&mut self.call_sites),
             imports: std::mem::take(&mut self.imports),
+            promises: std::mem::take(&mut self.promises),
         }
     }
 
-    fn enter_function(&mut self, name: Option<String>) {
+    fn enter_function(&mut self, name: Option<String>, executor_of: Option<usize>) {
         let saved_suppress = std::mem::replace(&mut self.suppress, 0);
         let saved_scope_depth = self.scope_stack.len();
         self.scope_stack.clear();
-        self.frames.push(Frame { name, items: Vec::new(), saved_suppress, saved_scope_depth });
+        self.frames.push(Frame { name, items: Vec::new(), saved_suppress, saved_scope_depth, executor_of });
     }
 
     fn leave_function(&mut self) {
@@ -117,11 +132,12 @@ impl ThrowAnalyzer {
 
 impl<'a> Visit<'a> for ThrowAnalyzer {
     fn visit_function(&mut self, func: &ast::Function<'a>, _flags: Option<oxc_syntax::scope::ScopeFlags>) {
+        let executor_of = self.pending_executor.take();
         let name = self
             .pending_name
             .take()
             .or_else(|| func.id.as_ref().map(|id| id.name.to_string()));
-        self.enter_function(name);
+        self.enter_function(name, executor_of);
         self.visit_formal_parameters(&func.params);
         if let Some(body) = &func.body {
             self.visit_function_body(body);
@@ -130,11 +146,39 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
     }
 
     fn visit_arrow_expression(&mut self, expr: &ast::ArrowExpression<'a>) {
+        let executor_of = self.pending_executor.take();
         let name = self.pending_name.take();
-        self.enter_function(name);
+        self.enter_function(name, executor_of);
         self.visit_formal_parameters(&expr.params);
         self.visit_function_body(&expr.body);
         self.leave_function();
+    }
+
+    fn visit_class(&mut self, class: &ast::Class<'a>) {
+        // A named class (declaration or expression) lets `new ClassName()`
+        // resolve to its constructor's throws.
+        let name =
+            class.id.as_ref().map(|id| id.name.to_string()).or_else(|| self.pending_name.take());
+        self.class_stack.push(name);
+        if let Some(id) = &class.id {
+            self.visit_binding_identifier(id);
+        }
+        if let Some(super_class) = &class.super_class {
+            self.visit_expression(super_class);
+        }
+        self.visit_class_body(&class.body);
+        self.class_stack.pop();
+    }
+
+    fn visit_method_definition(&mut self, def: &ast::MethodDefinition<'a>) {
+        if matches!(def.kind, ast::MethodDefinitionKind::Constructor) {
+            let class_name = self.class_stack.last().cloned().flatten();
+            if let Some(class_name) = class_name {
+                self.pending_name = Some(class_name);
+                self.pending_executor = None;
+            }
+        }
+        self.visit_function(&def.value, None);
     }
 
     fn visit_import_declaration(&mut self, decl: &ast::ImportDeclaration<'a>) {
@@ -210,9 +254,45 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
         for argument in &expr.arguments {
             self.visit_argument(argument);
         }
+        if let Some((property, object)) = member_call_parts(&expr.callee) {
+            if matches!(property.as_str(), "then" | "catch" | "finally") {
+                if let Some(span) = promise_origin_span(object) {
+                    if let Some(record) =
+                        self.promises.iter_mut().find(|record| record.span == span)
+                    {
+                        match property.as_str() {
+                            "catch" => record.handled = true,
+                            "then" if expr.arguments.len() >= 2 => record.handled = true,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn visit_new_expression(&mut self, expr: &ast::NewExpression<'a>) {
+        if identifier_callee(&expr.callee).as_deref() == Some("Promise") {
+            let node = format!("Promise@{}", self.promise_count);
+            self.promise_count += 1;
+            let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
+            self.promises.push(PromiseRecord { node: node.clone(), span: expr.span, enclosing, handled: false });
+            let executor_of = Some(self.promises.len() - 1);
+            self.pending_name = Some(node.clone());
+            self.pending_executor = executor_of;
+
+            self.visit_expression(&expr.callee);
+            for argument in &expr.arguments {
+                self.visit_argument(argument);
+            }
+
+            // `new Promise(nonFunction)` leaves the synthetic name unused.
+            if self.pending_name.as_deref() == Some(node.as_str()) {
+                self.pending_name = None;
+                self.pending_executor = None;
+            }
+            return;
+        }
         if let Some(callee) = identifier_callee(&expr.callee) {
             self.record_call_site(callee, expr.span);
         }
@@ -243,11 +323,44 @@ impl ThrowAnalyzer {
     fn record_call_site(&mut self, callee: String, span: Span) {
         let silenced = self.suppress > 0;
         let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
-        self.call_sites.push(CallSite { callee: callee.clone(), span, enclosing, silenced });
+        let executor_of = self.frames.last().and_then(|frame| frame.executor_of);
+        self.call_sites.push(CallSite { callee: callee.clone(), span, enclosing, silenced, executor_of });
         self.record_item(RawItem::Call { callee, silenced });
     }
 }
 
+/// The property name and object of a static member call (`x.then(...)`) —
+/// computed members and private fields are not tracked.
+fn member_call_parts<'a, 'b>(
+    callee: &'a Expression<'b>,
+) -> Option<(String, &'a Expression<'b>)> {
+    match callee {
+        Expression::MemberExpression(member) => match &**member {
+            ast::MemberExpression::StaticMemberExpression(static_member) => {
+                Some((static_member.property.name.to_string(), &static_member.object))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Follows a `.then`/`.catch` chain back to the `new Promise(...)` that
+/// started it, if it did start at one.
+fn promise_origin_span(expression: &Expression<'_>) -> Option<Span> {
+    match expression {
+        Expression::NewExpression(new) => {
+            identifier_callee(&new.callee).filter(|name| name == "Promise").map(|_| new.span)
+        }
+        Expression::CallExpression(call) => {
+            member_call_parts(&call.callee).and_then(|(_, object)| promise_origin_span(object))
+        }
+        Expression::ParenthesizedExpression(paren) => promise_origin_span(&paren.expression),
+        _ => None,
+    }
+}
+
+/// The callable name of a call/new callee, if it is a plain identifier.
 fn identifier_callee(callee: &Expression<'_>) -> Option<String> {
     match callee {
         Expression::Identifier(ident) => Some(ident.name.to_string()),

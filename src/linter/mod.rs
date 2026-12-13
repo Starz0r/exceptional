@@ -102,12 +102,21 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
         module_set.modules.iter().map(|module| module.bindings.clone()).collect();
     let escaping = flow::escaping_sets(&flow::FlowInput { modules: &analyses, bindings: &bindings });
 
-    let mut reports = Vec::new();
-    for module in &module_set.modules {
+    let mut candidates: Vec<(u32, UncaughtExceptionReport)> = Vec::new();
+
+    for (module_index, module) in module_set.modules.iter().enumerate() {
         let line_index = LineIndex::new(&module.source);
         for site in &module.analysis.call_sites {
             if site.silenced {
                 continue;
+            }
+            let mut enclosing = site.enclosing.clone();
+            if let Some(promise_index) = site.executor_of {
+                let promise = &module.analysis.promises[promise_index];
+                if promise.handled {
+                    continue;
+                }
+                enclosing = promise.enclosing.clone();
             }
             let uncaught_errors = match module.bindings.get(&site.callee) {
                 Some(Binding::Internal(node)) => escaping.get(node).cloned().unwrap_or_default(),
@@ -120,19 +129,50 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
                 continue;
             }
             let (line, column) = line_index.line_column(site.span.start);
-            reports.push(UncaughtExceptionReport {
-                line,
-                column,
-                relative_path: module.relative_path.clone(),
-                absolute_path: module.absolute_path.clone(),
-                language: module.language,
-                uncaught_errors,
-                enclosing_function: site.enclosing.clone(),
-                callee: site.callee.clone(),
-            });
+            candidates.push((
+                site.span.start,
+                UncaughtExceptionReport {
+                    line,
+                    column,
+                    relative_path: module.relative_path.clone(),
+                    absolute_path: module.absolute_path.clone(),
+                    language: module.language,
+                    uncaught_errors,
+                    enclosing_function: enclosing,
+                    callee: site.callee.clone(),
+                },
+            ));
+        }
+
+        // Promises whose executor can reject without a rejection handler.
+        for promise in &module.analysis.promises {
+            if promise.handled {
+                continue;
+            }
+            let node = flow::FlowNode::Function(module_index, promise.node.clone());
+            let uncaught_errors = escaping.get(&node).cloned().unwrap_or_default();
+            if uncaught_errors.is_empty() {
+                continue;
+            }
+            let (line, column) = line_index.line_column(promise.span.start);
+            candidates.push((
+                promise.span.start,
+                UncaughtExceptionReport {
+                    line,
+                    column,
+                    relative_path: module.relative_path.clone(),
+                    absolute_path: module.absolute_path.clone(),
+                    language: module.language,
+                    uncaught_errors,
+                    enclosing_function: promise.enclosing.clone(),
+                    callee: String::from("Promise"),
+                },
+            ));
         }
     }
-    reports
+
+    candidates.sort_by_key(|(start, _)| *start);
+    candidates.into_iter().map(|(_, report)| report).collect()
 }
 
 use crate::language::Language;
@@ -389,6 +429,110 @@ a();";
         let reports = lint_js(source);
         assert_eq!(reports.len(), 3);
         assert!(reports.iter().all(|report| report.uncaught_errors == vec!["Error".to_string()]));
+    }
+
+    #[test]
+    fn throwing_constructor_is_flagged() {
+        let source = "\
+class Unconstructable {
+\tconstructor() {
+\t\tthrow new Error();
+\t}
+}
+
+function main() {
+\tnew Unconstructable();
+}";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 1);
+        let report = &reports[0];
+        assert_eq!(report.callee, "Unconstructable");
+        assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+        assert_eq!(report.line, 8);
+        assert_eq!(report.column, 2);
+        assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    }
+
+    #[test]
+    fn promise_with_rejection_handler_is_fine() {
+        let source = "\
+function doError() {
+\tthrow new Error();
+}
+function main() {
+\tnew Promise(() => {
+\t\tdoError();
+\t}).then(
+\t\t() => {},
+\t\t(error) => {console.log(error);}
+\t);
+}";
+        assert!(lint_js(source).is_empty());
+    }
+
+    #[test]
+    fn promise_without_rejection_handler_is_flagged() {
+        let source = "\
+function doError() {
+\tthrow new Error();
+}
+function main() {
+\tnew Promise(() => {
+\t\tdoError();
+\t}).then(() => {});
+}";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 2, "the promise and its executor's call both report");
+
+        let report = &reports[0];
+        assert_eq!(report.callee, "Promise");
+        assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+        assert_eq!(report.line, 5);
+        assert_eq!(report.column, 2);
+        assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+        let report = &reports[1];
+        assert_eq!(report.callee, "doError");
+        assert_eq!(report.line, 6);
+        assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    }
+
+    #[test]
+    fn catch_chain_counts_as_rejection_handler() {
+        let source = "\
+function doError() {
+\tthrow new Error();
+}
+function main() {
+\tnew Promise(() => {
+\t\tdoError();
+\t}).then(() => {}).catch((error) => {console.log(error);});
+}";
+        assert!(lint_js(source).is_empty());
+    }
+
+    #[test]
+    fn self_caught_executor_needs_no_rejection_handler() {
+        let source = "\
+function doError() {
+\tthrow new Error();
+}
+function main() {
+\tnew Promise(() => {
+\t\ttry {
+\t\t\tdoError();
+\t\t} catch (error) {
+\t\t\tconsole.log(error);
+\t\t}
+\t}).then(() => {});
+}";
+        assert!(lint_js(source).is_empty());
+    }
+
+    #[test]
+    fn promise_that_never_rejects_is_not_flagged() {
+        let source = "function main() {\n\tnew Promise(() => {\n\t\tconsole.log(\"fine\");\n\t}).then(() => {});\n}";
+        assert!(lint_js(source).is_empty());
     }
 
     #[test]
