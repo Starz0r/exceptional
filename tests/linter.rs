@@ -189,3 +189,22 @@ fn self_caught_promise_needs_no_rejection_handler() {
     assert_eq!(report.column, 3);
     assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
 }
+
+#[test]
+fn awaited_rejection_graduates_to_a_throw() {
+    let path = fixture("tests/010-javascript-async/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        1,
+        "the rejection graduates to a throw at the await site; the promise itself needs no handler"
+    );
+    let report = &reports[0];
+    assert_eq!(report.callee, "Promise");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 2);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    assert_eq!(report.language, Language::JavaScript);
+}

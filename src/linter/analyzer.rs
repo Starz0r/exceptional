@@ -246,6 +246,33 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
         self.visit_expression(&stmt.argument);
     }
 
+    fn visit_await_expression(&mut self, expr: &ast::AwaitExpression<'a>) {
+        // The argument is walked first: it creates the promise record this
+        // await consumes.
+        self.visit_expression(&expr.argument);
+        // `await promise` graduates the promise's rejection types to a
+        // throw in the current context, catchable here like any throw. The
+        // promise itself needs no rejection handler anymore.
+        if let Some(span) = promise_origin_span(&expr.argument) {
+            let record_index = self.promises.iter().position(|record| record.span == span);
+            if let Some(index) = record_index {
+                let node = self.promises[index].node.clone();
+                self.promises[index].awaited = true;
+                self.record_item(RawItem::Await { node: node.clone() });
+                let silenced = self.suppress > 0;
+                let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
+                self.call_sites.push(CallSite {
+                    callee: String::from("Promise"),
+                    span: expr.span,
+                    enclosing,
+                    silenced,
+                    executor_of: None,
+                    awaited_node: Some(node),
+                });
+            }
+        }
+    }
+
     fn visit_call_expression(&mut self, expr: &ast::CallExpression<'a>) {
         if let Some(callee) = identifier_callee(&expr.callee) {
             self.record_call_site(callee, expr.span);
@@ -276,7 +303,13 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
             let node = format!("Promise@{}", self.promise_count);
             self.promise_count += 1;
             let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
-            self.promises.push(PromiseRecord { node: node.clone(), span: expr.span, enclosing, handled: false });
+            self.promises.push(PromiseRecord {
+                node: node.clone(),
+                span: expr.span,
+                enclosing,
+                handled: false,
+                awaited: false,
+            });
             let executor_of = Some(self.promises.len() - 1);
             self.pending_name = Some(node.clone());
             self.pending_executor = executor_of;

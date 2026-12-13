@@ -113,17 +113,23 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
             let mut enclosing = site.enclosing.clone();
             if let Some(promise_index) = site.executor_of {
                 let promise = &module.analysis.promises[promise_index];
-                if promise.handled {
+                if promise.handled || promise.awaited {
                     continue;
                 }
                 enclosing = promise.enclosing.clone();
             }
-            let uncaught_errors = match module.bindings.get(&site.callee) {
-                Some(Binding::Internal(node)) => escaping.get(node).cloned().unwrap_or_default(),
-                // External errors propagate to owned call sites; their own
-                // sources are never reported on (Orphan Rule).
-                Some(Binding::External) => vec![String::from(UNKNOWN_ERROR)],
-                None => continue,
+            let uncaught_errors = match &site.awaited_node {
+                Some(node) => escaping
+                    .get(&flow::FlowNode::Function(module_index, node.clone()))
+                    .cloned()
+                    .unwrap_or_default(),
+                None => match module.bindings.get(&site.callee) {
+                    Some(Binding::Internal(node)) => {
+                        escaping.get(node).cloned().unwrap_or_default()
+                    }
+                    Some(Binding::External) => vec![String::from(UNKNOWN_ERROR)],
+                    None => continue,
+                },
             };
             if uncaught_errors.is_empty() {
                 continue;
@@ -144,9 +150,10 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
             ));
         }
 
-        // Promises whose executor can reject without a rejection handler.
+        // Promises whose executor can reject without a rejection handler or
+        // an awaiting consumer.
         for promise in &module.analysis.promises {
-            if promise.handled {
+            if promise.handled || promise.awaited {
                 continue;
             }
             let node = flow::FlowNode::Function(module_index, promise.node.clone());
@@ -533,6 +540,84 @@ function main() {
     fn promise_that_never_rejects_is_not_flagged() {
         let source = "function main() {\n\tnew Promise(() => {\n\t\tconsole.log(\"fine\");\n\t}).then(() => {});\n}";
         assert!(lint_js(source).is_empty());
+    }
+
+    #[test]
+    fn awaited_rejection_graduates_to_a_throw() {
+        let source = "\
+async function main() {
+\tawait new Promise(() => {
+\t\tdoError();
+\t});
+}
+function doError() {
+\tthrow new Error();
+}";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 1);
+        let report = &reports[0];
+        assert_eq!(report.callee, "Promise");
+        assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+        assert_eq!(report.line, 2);
+        assert_eq!(report.column, 2);
+        assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    }
+
+    #[test]
+    fn awaited_rejection_is_catchable_in_current_context() {
+        let source = "\
+async function main() {
+\ttry {
+\t\tawait new Promise(() => {
+\t\t\tdoError();
+\t\t});
+\t} catch (error) {
+\t\tconsole.log(error);
+\t}
+}
+function doError() {
+\tthrow new Error();
+}";
+        assert!(lint_js(source).is_empty(), "the graduated throw is caught in main");
+    }
+
+    #[test]
+    fn graduated_throw_propagates_to_callers() {
+        let source = "\
+async function main() {
+\tawait new Promise(() => {
+\t\tdoError();
+\t});
+}
+function doError() {
+\tthrow new Error();
+}
+main();";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 2, "main escapes Error, so its caller is flagged too");
+
+        assert_eq!(reports[0].callee, "Promise");
+        assert_eq!(reports[0].line, 2);
+
+        assert_eq!(reports[1].callee, "main");
+        assert_eq!(reports[1].enclosing_function, None);
+        assert_eq!(reports[1].line, 9);
+        assert_eq!(reports[1].uncaught_errors, vec!["Error".to_string()]);
+    }
+
+    #[test]
+    fn awaiting_a_plain_call_reports_normally() {
+        let source = "\
+async function main() {
+\tawait doError();
+}
+function doError() {
+\tthrow new Error();
+}";
+        let reports = lint_js(source);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].callee, "doError");
+        assert_eq!(reports[0].line, 2);
     }
 
     #[test]

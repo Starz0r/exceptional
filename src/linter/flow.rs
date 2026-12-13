@@ -57,6 +57,14 @@ pub fn escaping_sets(input: &FlowInput<'_>) -> HashMap<FlowNode, Vec<String>> {
                         let bound = values.get(&scope_node).cloned().unwrap_or_default();
                         changed |= merge(&mut merged, &bound);
                     }
+                    RawItem::Await { node: promise_name } => {
+                        // A rejection graduating through `await` carries the
+                        // awaited promise's rejection types.
+                        let promise_node =
+                            FlowNode::Function(owner_module(node), promise_name.clone());
+                        let rejected = values.get(&promise_node).cloned().unwrap_or_default();
+                        changed |= merge(&mut merged, &rejected);
+                    }
                 }
             }
             if values.get(node) != Some(&merged) {
