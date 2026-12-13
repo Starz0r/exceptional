@@ -208,3 +208,82 @@ fn awaited_rejection_graduates_to_a_throw() {
     assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
     assert_eq!(report.language, Language::JavaScript);
 }
+
+#[test]
+fn awaiting_async_function_reports_call_site() {
+    let path = fixture("tests/011-javascript-async2/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(reports.len(), 1, "awaiting an async thrower reports its call site");
+    let report = &reports[0];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 8);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}
+
+#[test]
+fn awaiting_sync_thrower_is_reported() {
+    let path = fixture("tests/012-javascript-async3/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        1,
+        "awaiting a plain function's value still requires catching its sync throw"
+    );
+    let report = &reports[0];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 8);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}
+
+#[test]
+fn combinator_paths_are_all_reported() {
+    let path = fixture("tests/013-javascript-async4/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        4,
+        "every combinator argument that might run and fail reports, even under allSettled/race"
+    );
+    // One report per combinator await; columns shift with name length.
+    let expected = [(6u32, 21u32), (7, 22), (8, 28), (9, 21)];
+    for (report, (line, column)) in reports.iter().zip(expected) {
+        assert_eq!(report.callee, "doError");
+        assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+        assert_eq!(report.line, line);
+        assert_eq!(report.column, column);
+        assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+    }
+}
+
+#[test]
+fn rejected_return_propagates_to_both_call_sites() {
+    let path = fixture("tests/014-javascript-async5/main.js");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        2,
+        "maybeDoWork returns doError's rejection, so both call sites report"
+    );
+
+    let report = &reports[0];
+    assert_eq!(report.callee, "doError");
+    assert_eq!(report.enclosing_function.as_deref(), Some("maybeDoWork"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.column, 9);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    let report = &reports[1];
+    assert_eq!(report.callee, "maybeDoWork");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 10);
+    assert_eq!(report.column, 8);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}

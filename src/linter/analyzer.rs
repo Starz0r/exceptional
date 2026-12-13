@@ -3,6 +3,7 @@
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+
 use std::collections::HashMap;
 
 use oxc_ast::{
@@ -18,6 +19,7 @@ pub enum RawItem {
     Throw(String),
     Call { callee: String, silenced: bool },
     Rethrow { scope: usize },
+    Await { node: String },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -26,6 +28,7 @@ pub struct ModuleAnalysis {
     pub scopes: Vec<Vec<RawItem>>,
     pub call_sites: Vec<CallSite>,
     pub imports: Vec<ImportBinding>,
+    pub promises: Vec<PromiseRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +38,7 @@ pub struct CallSite {
     pub enclosing: Option<String>,
     pub silenced: bool,
     pub executor_of: Option<usize>,
+    pub awaited_node: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +47,7 @@ pub struct PromiseRecord {
     pub span: Span,
     pub enclosing: Option<String>,
     pub handled: bool,
+    pub awaited: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -357,7 +362,14 @@ impl ThrowAnalyzer {
         let silenced = self.suppress > 0;
         let enclosing = self.frames.last().and_then(|frame| frame.name.clone());
         let executor_of = self.frames.last().and_then(|frame| frame.executor_of);
-        self.call_sites.push(CallSite { callee: callee.clone(), span, enclosing, silenced, executor_of });
+        self.call_sites.push(CallSite {
+            callee: callee.clone(),
+            span,
+            enclosing,
+            silenced,
+            executor_of,
+            awaited_node: None,
+        });
         self.record_item(RawItem::Call { callee, silenced });
     }
 }
