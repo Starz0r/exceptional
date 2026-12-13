@@ -28,7 +28,14 @@ pub struct ModuleAnalysis {
     pub scopes: Vec<Vec<RawItem>>,
     pub call_sites: Vec<CallSite>,
     pub imports: Vec<ImportBinding>,
+    pub exports: Vec<ExportEntry>,
     pub promises: Vec<PromiseRecord>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExportEntry {
+    pub exported_name: String,
+    pub local: String,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +62,7 @@ pub struct ImportBinding {
     pub local_name: String,
     pub imported_name: Option<String>,
     pub source: String,
+    pub via_require: bool,
 }
 
 #[derive(Debug)]
@@ -81,6 +89,7 @@ pub struct ThrowAnalyzer {
     handler_stack: Vec<HandlerContext>,
     call_sites: Vec<CallSite>,
     imports: Vec<ImportBinding>,
+    exports: Vec<ExportEntry>,
     promises: Vec<PromiseRecord>,
     promise_count: usize,
     class_stack: Vec<Option<String>>,
@@ -101,6 +110,7 @@ impl ThrowAnalyzer {
             scopes: std::mem::take(&mut self.scopes),
             call_sites: std::mem::take(&mut self.call_sites),
             imports: std::mem::take(&mut self.imports),
+            exports: std::mem::take(&mut self.exports),
             promises: std::mem::take(&mut self.promises),
         }
     }
@@ -201,6 +211,7 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
                         local_name: spec.local.name.to_string(),
                         imported_name,
                         source: source.clone(),
+                        via_require: false,
                     });
                 }
                 // Default and namespace imports carry no named export to
@@ -344,16 +355,36 @@ impl<'a> Visit<'a> for ThrowAnalyzer {
         if let (ast::BindingPatternKind::BindingIdentifier(ident), Some(init)) =
             (&declarator.id.kind, &declarator.init)
         {
-            if matches!(
-                init,
-                Expression::FunctionExpression(_) | Expression::ArrowExpression(_)
-            ) {
-                self.pending_name = Some(ident.name.to_string());
+            match init {
+                Expression::FunctionExpression(_) | Expression::ArrowExpression(_) => {
+                    self.pending_name = Some(ident.name.to_string());
+                }
+                Expression::CallExpression(call) => {
+                    if let Some(source) = require_call_source(call) {
+                        self.imports.push(ImportBinding {
+                            local_name: ident.name.to_string(),
+                            imported_name: None,
+                            source,
+                            via_require: true,
+                        });
+                    }
+                }
+                _ => {}
             }
         }
         if let Some(init) = &declarator.init {
             self.visit_expression(init);
         }
+    }
+
+    fn visit_assignment_expression(&mut self, expr: &ast::AssignmentExpression<'a>) {
+        if matches!(expr.operator, oxc_syntax::operator::AssignmentOperator::Assign) {
+            if let Some(entry) = cjs_export_entry(&expr.left, &expr.right) {
+                self.exports.push(entry);
+            }
+        }
+        // The assigned value may contain calls (`module.exports = f()`).
+        self.visit_expression(&expr.right);
     }
 }
 
@@ -371,6 +402,64 @@ impl ThrowAnalyzer {
             awaited_node: None,
         });
         self.record_item(RawItem::Call { callee, silenced });
+    }
+}
+
+fn cjs_export_entry(
+    left: &ast::AssignmentTarget<'_>,
+    right: &ast::Expression<'_>,
+) -> Option<ExportEntry> {
+    let local = match right {
+        Expression::Identifier(ident) => ident.name.to_string(),
+        _ => return None,
+    };
+    let target = match left {
+        ast::AssignmentTarget::SimpleAssignmentTarget(simple) => match simple {
+            ast::SimpleAssignmentTarget::MemberAssignmentTarget(member) => &**member,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let static_member = match target {
+        ast::MemberExpression::StaticMemberExpression(static_member) => static_member,
+        _ => return None,
+    };
+    let property = static_member.property.name.to_string();
+    let object = &static_member.object;
+
+    // `module.exports = X` -> the module's default export.
+    if let Expression::Identifier(object) = object {
+        if &*object.name == "module" && property == "exports" {
+            return Some(ExportEntry { exported_name: String::from("default"), local });
+        }
+        // `exports.name = X` -> named export.
+        if &*object.name == "exports" {
+            return Some(ExportEntry { exported_name: property, local });
+        }
+    }
+
+    // `module.exports.name = X` -> named export.
+    if let Expression::MemberExpression(inner) = object {
+        if let ast::MemberExpression::StaticMemberExpression(inner_static) = &**inner {
+            if let Expression::Identifier(object) = &inner_static.object {
+                if &*object.name == "module" && inner_static.property.name == "exports" {
+                    return Some(ExportEntry { exported_name: property, local });
+                }
+            }
+        }
+    }
+    None
+}
+
+fn require_call_source(call: &ast::CallExpression<'_>) -> Option<String> {
+    if identifier_callee(&call.callee).as_deref() != Some("require") || call.arguments.len() != 1 {
+        return None;
+    }
+    match &call.arguments[0] {
+        ast::Argument::Expression(Expression::StringLiteral(literal)) => {
+            Some(literal.value.to_string())
+        }
+        _ => None,
     }
 }
 

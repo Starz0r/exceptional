@@ -1,0 +1,12 @@
+{
+    "name": "test",
+    "version": "0.0.1",
+    "engines": {
+        "node": ">=18"
+    },
+    "main": "src/main.js",
+    "scripts": {},
+    "dependencies": {
+        "semver": "7.8.6"
+	}
+}

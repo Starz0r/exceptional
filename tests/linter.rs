@@ -338,3 +338,23 @@ fn custom_error_subclasses_report_their_names() {
     );
     assert_eq!(report.language, Language::TypeScript);
 }
+
+#[test]
+fn workspace_dependency_constructor_is_reported() {
+    let path = fixture("tests/017-npm-modules/src/main.ts");
+    let reports = linter::lint_path(&path).expect("fixture lints");
+
+    assert_eq!(
+        reports.len(),
+        1,
+        "only the owned `new SemVer(Math.PI)` site reports; node_modules internals never do"
+    );
+    let report = &reports[0];
+    assert_eq!(report.callee, "SemVer");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 4);
+    assert_eq!(report.column, 14);
+    assert_eq!(report.uncaught_errors, vec!["TypeError".to_string()]);
+    assert_eq!(report.language, Language::TypeScript);
+    assert_eq!(report.relative_path, Path::new("tests/017-npm-modules/src/main.ts"));
+}
