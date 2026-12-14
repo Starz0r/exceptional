@@ -37,7 +37,7 @@ struct Args {
     #[arg(short, long, value_enum)]
     language: Option<LanguageArg>,
 
-    /// Files to check
+    /// Files or directories to check
     #[arg(required = true)]
     paths: Vec<PathBuf>,
 }
@@ -46,29 +46,19 @@ pub fn main() {
     let args = Args::parse();
     let override_language = args.language.map(|arg| arg.to_language());
 
-    let mut had_error = false;
-    for path in &args.paths {
-        let result = match override_language {
-            Some(language) => linter::lint_path_as(path, language),
-            None => linter::lint_path(path),
-        };
-        match result {
-            Ok(reports) => {
-                if args.verbose {
-                    println!("{}: {} call site(s) flagged", path.display(), reports.len());
-                }
-                for report in reports {
-                    println!("{report}");
-                }
-            }
-            Err(error) => {
-                eprintln!("{}: {error}", path.display());
-                had_error = true;
-            }
-        }
+    let run = linter::lint_inputs(&args.paths, override_language);
+
+    if args.verbose {
+        println!("{} call site(s) flagged", run.reports.len());
+    }
+    for report in &run.reports {
+        println!("{report}");
+    }
+    for (path, error) in &run.failures {
+        eprintln!("{}: {error}", path.display());
     }
 
-    if had_error {
+    if !run.failures.is_empty() {
         std::process::exit(1);
     }
 }

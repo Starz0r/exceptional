@@ -358,3 +358,107 @@ fn workspace_dependency_constructor_is_reported() {
     assert_eq!(report.language, Language::TypeScript);
     assert_eq!(report.relative_path, Path::new("tests/017-npm-modules/src/main.ts"));
 }
+
+#[test]
+fn directory_walk_marks_only_eligible_sources() {
+    let dir = fixture("tests/018-directory-walk");
+    let sources = linter::collect_sources(&dir).expect("fixture walks");
+
+    assert_eq!(
+        sources,
+        vec![
+            dir.join("broken.js"),
+            dir.join("lib/thrower.js"),
+            dir.join("main.js"),
+            dir.join("other.js"),
+        ],
+        "declaration files, hidden entries, and node_modules are skipped; the rest is sorted"
+    );
+}
+
+#[test]
+fn directory_walk_lints_every_site_once_and_continues_past_errors() {
+    let dir = fixture("tests/018-directory-walk");
+    let run = linter::lint_inputs(&[dir.clone()], None);
+
+    // broken.js cannot parse, but the rest of the directory is still linted.
+    assert_eq!(run.failures.len(), 1, "only broken.js fails");
+    let (path, error) = &run.failures[0];
+    assert_eq!(path, &dir.join("broken.js"));
+    assert!(matches!(error, linter::LintError::Parse(_)), "broken.js is a parse failure");
+
+    assert_eq!(
+        run.reports.len(),
+        4,
+        "each call site reports exactly once: thrower's top-level site is shared by three entries"
+    );
+
+    // Walk order is sorted, and reports within a file follow source order.
+    let report = &run.reports[0];
+    assert_eq!(report.relative_path, Path::new("tests/018-directory-walk/lib/thrower.js"));
+    assert_eq!(report.callee, "doThrow");
+    assert_eq!(report.enclosing_function, None, "the shared site is top-level in thrower");
+    assert_eq!(report.line, 5);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    let report = &run.reports[1];
+    assert_eq!(report.relative_path, Path::new("tests/018-directory-walk/main.js"));
+    assert_eq!(report.callee, "doThrow");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 5);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+
+    // The bare `dep` import resolves through the walked directory's
+    // node_modules; its real TypeError surfaces at the owned call site.
+    let report = &run.reports[2];
+    assert_eq!(report.relative_path, Path::new("tests/018-directory-walk/main.js"));
+    assert_eq!(report.callee, "boom");
+    assert_eq!(report.enclosing_function.as_deref(), Some("main"));
+    assert_eq!(report.line, 6);
+    assert_eq!(report.uncaught_errors, vec!["TypeError".to_string()]);
+
+    let report = &run.reports[3];
+    assert_eq!(report.relative_path, Path::new("tests/018-directory-walk/other.js"));
+    assert_eq!(report.callee, "doThrow");
+    assert_eq!(report.enclosing_function.as_deref(), Some("other"));
+    assert_eq!(report.line, 4);
+    assert_eq!(report.uncaught_errors, vec!["Error".to_string()]);
+}
+
+#[test]
+fn duplicate_call_sites_are_reported_once_across_arguments() {
+    let dir = fixture("tests/018-directory-walk");
+
+    // Linting the directory plus an explicit file inside it must not repeat
+    // that file's reports.
+    let run = linter::lint_inputs(&[dir.clone(), dir.join("main.js")], None);
+    assert_eq!(run.reports.len(), 4, "dedup spans every input argument");
+}
+
+#[test]
+fn directory_input_resolves_workspace_dependencies() {
+    // The 017 workspace linted as a directory: node_modules is skipped by the
+    // walk, and semver still resolves for src/main.ts.
+    let dir = fixture("tests/017-npm-modules");
+    let run = linter::lint_inputs(&[dir], None);
+
+    assert!(run.failures.is_empty());
+    assert_eq!(
+        run.reports.len(),
+        1,
+        "only the owned site reports; walked dependency trees contribute nothing"
+    );
+    assert_eq!(run.reports[0].callee, "SemVer");
+    assert_eq!(run.reports[0].uncaught_errors, vec!["TypeError".to_string()]);
+    assert_eq!(run.reports[0].relative_path, Path::new("tests/017-npm-modules/src/main.ts"));
+}
+
+#[test]
+fn missing_inputs_fail_without_reports() {
+    let missing = fixture("tests/does-not-exist.js");
+    let run = linter::lint_inputs(&[missing], None);
+
+    assert!(run.reports.is_empty());
+    assert_eq!(run.failures.len(), 1);
+    assert!(matches!(run.failures[0].1, linter::LintError::Io(_)));
+}
