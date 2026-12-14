@@ -96,6 +96,97 @@ pub fn lint_path_as(
     lint_str(&source, source_type, absolute_path, relative_path)
 }
 
+#[derive(Default)]
+pub struct LintRun {
+    pub reports: Vec<UncaughtExceptionReport>,
+    pub failures: Vec<(PathBuf, LintError)>,
+}
+
+type SeenSites = HashSet<(PathBuf, u32, u32, String)>;
+
+pub fn lint_inputs(paths: &[PathBuf], language: Option<Language>) -> LintRun {
+    let mut run = LintRun::default();
+    let mut seen = SeenSites::default();
+    for path in paths {
+        if path.is_dir() {
+            match collect_sources(path) {
+                Ok(sources) => {
+                    for source in &sources {
+                        lint_one(source, None, &mut seen, &mut run);
+                    }
+                }
+                Err(error) => run.failures.push((path.clone(), LintError::Io(error))),
+            }
+        } else {
+            lint_one(path, language, &mut seen, &mut run);
+        }
+    }
+    run
+}
+
+fn lint_one(
+    path: &Path,
+    override_language: Option<Language>,
+    seen: &mut SeenSites,
+    run: &mut LintRun,
+) {
+    let result = match override_language {
+        Some(language) => lint_path_as(path, language),
+        None => lint_path(path),
+    };
+    match result {
+        Ok(reports) => {
+            for report in reports {
+                let key =
+                    (report.absolute_path.clone(), report.line, report.column, report.callee.clone());
+                if seen.insert(key) {
+                    run.reports.push(report);
+                }
+            }
+        }
+        Err(error) => run.failures.push((path.to_path_buf(), error)),
+    }
+}
+
+pub fn is_eligible_source(path: &Path) -> bool {
+    let file_name = match path.file_name().and_then(|name| name.to_str()) {
+        Some(file_name) => file_name,
+        None => return false,
+    };
+    if file_name.ends_with(".d.ts") || file_name.ends_with(".d.mts") || file_name.ends_with(".d.cts")
+    {
+        return false;
+    }
+    SourceType::from_path(path).is_ok()
+}
+
+pub fn collect_sources(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut sources = Vec::new();
+    walk_sources(dir, &mut sources)?;
+    sources.sort();
+    Ok(sources)
+}
+
+fn walk_sources(dir: &Path, sources: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let skip = file_name.to_str().map_or(true, |name| name.starts_with('.'))
+            || file_name == *"node_modules";
+        if skip {
+            continue;
+        }
+        let file_type = entry.file_type()?;
+        let path = entry.path();
+        if file_type.is_dir() {
+            walk_sources(&path, sources)?;
+        } else if file_type.is_file() && is_eligible_source(&path) {
+            sources.push(path);
+        }
+    }
+    Ok(())
+}
+
 fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
     let analyses: Vec<analyzer::ModuleAnalysis> =
         module_set.modules.iter().map(|module| module.analysis.clone()).collect();
@@ -106,6 +197,9 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
     let mut candidates: Vec<(u32, UncaughtExceptionReport)> = Vec::new();
 
     for (module_index, module) in module_set.modules.iter().enumerate() {
+        if !module.owned {
+            continue;
+        }
         let line_index = LineIndex::new(&module.source);
         for site in &module.analysis.call_sites {
             if site.silenced {
@@ -184,7 +278,7 @@ fn run_lint(module_set: &modules::ModuleSet) -> Vec<UncaughtExceptionReport> {
 }
 
 use crate::language::Language;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 mod tests {
@@ -192,7 +286,7 @@ mod tests {
     use crate::language::Language;
     use crate::report::UncaughtExceptionReport;
     use oxc_span::SourceType;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     fn lint_js(source: &str) -> Vec<UncaughtExceptionReport> {
         let source_type = SourceType::from_path("fixture.js").unwrap();
@@ -642,5 +736,25 @@ function doError() {
         assert_eq!(reports[1].callee, "foo");
         assert_eq!(reports[1].enclosing_function, None);
         assert_eq!(reports[1].line, 7);
+    }
+
+    #[test]
+    fn eligibility_follows_parseable_extensions() {
+        use super::is_eligible_source;
+        for name in ["a.js", "a.mjs", "a.cjs", "a.jsx", "a.ts", "a.mts", "a.cts", "a.tsx"] {
+            assert!(is_eligible_source(Path::new(name)), "{name} is eligible");
+        }
+        for name in [
+            "a.txt",
+            "a.json",
+            "a.md",
+            "a.d.ts",
+            "a.d.mts",
+            "a.d.cts",
+            "a.js.bak",
+            "no-extension",
+        ] {
+            assert!(!is_eligible_source(Path::new(name)), "{name} is not eligible");
+        }
     }
 }
