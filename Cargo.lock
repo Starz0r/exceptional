@@ -144,9 +144,9 @@ checksum = "ed570934406eb16438a4e976b1b4500774099c13b8cb96eec99f620f05090ddf"
 
 [[package]]
 name = "bumpalo"
-version = "3.14.0"
+version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f30e7476521f6f8af1a1c4c0b8cc94f0bee37d91763d0ca2665f299b6cd8aec"
+checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "byteorder"
@@ -399,7 +399,7 @@ dependencies = [
  "comment-parser",
  "glob",
  "oxc_allocator 0.6.0",
- "oxc_ast 0.7.0",
+ "oxc_ast 0.8.0",
  "oxc_diagnostics",
  "oxc_parser",
  "oxc_resolver",
@@ -724,9 +724,9 @@ dependencies = [
 
 [[package]]
 name = "oxc_allocator"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "542161b2e0e9cb0e6392364fc95df13a90ce422bf47a799c009950291af69ea0"
+checksum = "b33c757b689363fe55bb629ee82c5d85015e52b107cabb0c837c54948f501f0a"
 dependencies = [
  "bumpalo",
  "serde",
@@ -749,16 +749,16 @@ dependencies = [
 
 [[package]]
 name = "oxc_ast"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07ec1e657f086d1088ff6e56ca39b07221a1bddc3b4a2a067d9e027ecc7504b6"
+checksum = "c0af95ee1f77215edb5f475db85577b21395a49b888c4fa647e22c1bc4bdec37"
 dependencies = [
  "bitflags 2.4.2",
  "num-bigint",
- "oxc_allocator 0.7.0",
- "oxc_index 0.7.0",
- "oxc_span 0.7.0",
- "oxc_syntax 0.7.0",
+ "oxc_allocator 0.8.0",
+ "oxc_index 0.8.0",
+ "oxc_span 0.8.0",
+ "oxc_syntax 0.8.0",
 ]
 
 [[package]]
@@ -787,9 +787,9 @@ dependencies = [
 
 [[package]]
 name = "oxc_index"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40010087baea83ffaa0b6bd78c27461f7074607db79e0589bfbb67a3ff6966e9"
+checksum = "23664149bde68a65c261411783420e7f0d247fc092cf9507597b4f2c644f2c65"
 dependencies = [
  "index_vec",
  "static_assertions",
@@ -862,9 +862,9 @@ dependencies = [
 
 [[package]]
 name = "oxc_span"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34b4e2dc74ec8ac6618888d4dd4b42170d100790543d8323c10dc05f7d7f170e"
+checksum = "6514e708fd900c2dfe92c80597113ca25827c08dcf2aeba90c630b83accd7395"
 dependencies = [
  "inlinable_string",
  "miette",
@@ -888,15 +888,15 @@ dependencies = [
 
 [[package]]
 name = "oxc_syntax"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74e0b4383e00cd2069c424fb16265fbd3aeac102ef314d300c66ce7252a9b122"
+checksum = "537cd13e3a49b21c82e99d628b64cc790056af368fa2f313055e831a993dce98"
 dependencies = [
  "bitflags 2.4.2",
  "dashmap",
  "indexmap 2.2.6",
- "oxc_index 0.7.0",
- "oxc_span 0.7.0",
+ "oxc_index 0.8.0",
+ "oxc_span 0.8.0",
  "phf",
  "rustc-hash",
  "unicode-id-start",
