@@ -199,7 +199,7 @@ jobs:
                             fi
                             mise exec "${RUST_SPEC[@]}" -- cargo nextest run --profile ci "${BUILD_FLAGS[@]}"
                     - store_test_results:
-                        path: junit.xml
+                        path: target/nextest/ci/junit.xml
 
                             
 workflows:
