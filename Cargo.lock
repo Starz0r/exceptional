@@ -398,7 +398,7 @@ dependencies = [
  "clap",
  "comment-parser",
  "glob",
- "oxc_allocator",
+ "oxc_allocator 0.7.0",
  "oxc_ast",
  "oxc_diagnostics",
  "oxc_parser",
@@ -717,6 +717,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_allocator"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "542161b2e0e9cb0e6392364fc95df13a90ce422bf47a799c009950291af69ea0"
+dependencies = [
+ "bumpalo",
+ "serde",
+]
+
+[[package]]
 name = "oxc_ast"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -725,7 +735,7 @@ dependencies = [
  "bitflags 2.4.2",
  "num-bigint",
  "num-traits",
- "oxc_allocator",
+ "oxc_allocator 0.6.0",
  "oxc_index",
  "oxc_span",
  "oxc_syntax",
@@ -764,7 +774,7 @@ dependencies = [
  "assert-unchecked",
  "bitflags 2.4.2",
  "num-bigint",
- "oxc_allocator",
+ "oxc_allocator 0.6.0",
  "oxc_ast",
  "oxc_diagnostics",
  "oxc_index",
@@ -799,7 +809,7 @@ checksum = "8b397e3d3f6846e9428ab387815583f88e0128cad9d61826faca5abb47d7c734"
 dependencies = [
  "indexmap 2.2.6",
  "itertools",
- "oxc_allocator",
+ "oxc_allocator 0.6.0",
  "oxc_ast",
  "oxc_diagnostics",
  "oxc_index",
