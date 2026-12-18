@@ -159,6 +159,9 @@ jobs:
                     else
                         mise install "rust@<< parameters.rust_version >>"
                     fi
+            - restore_cache:
+                keys:
+                    - cargo-linux-<< parameters.rust_version >>-{{ checksum "Cargo.lock" }}
             - run:
                 name: Build
                 command: |
@@ -177,6 +180,11 @@ jobs:
                     RUSTC_VERSION="$(mise exec "${RUST_SPEC[@]}" -- rustc --version)"
                     echo "Building for architecture << parameters.architecture >> with $RUSTC_VERSION ($BUILD_MODE)"
                     mise exec "${RUST_SPEC[@]}" -- cargo build "${BUILD_FLAGS[@]}"
+            - save_cache:
+                key: cargo-linux-<< parameters.rust_version >>-{{ checksum "Cargo.lock" }}
+                paths:
+                    - ~/.cargo
+                    - target
 
                             
 workflows:
