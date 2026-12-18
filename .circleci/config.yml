@@ -218,6 +218,23 @@ workflows:
                 matrix:
                     parameters:
                         architecture:
+                            - x86-64
+                        rust_version:
+                            - current
+                            - stable
+                            - beta
+                            - nightly
+                        build_mode:
+                            - debug
+                filters:
+                    branches:
+                        only:
+                            - master
+            - build-linux:
+                name: Build for Linux on << matrix.architecture >> with << matrix.rust_version >> in << matrix.build_mode >> mode
+                matrix:
+                    parameters:
+                        architecture:
                             - x86
                             - x86-64
                             - ARM
@@ -232,5 +249,5 @@ workflows:
                             - release
                 filters:
                     branches:
-                        only:
+                        ignore:
                             - master
