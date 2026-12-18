@@ -128,11 +128,17 @@ jobs:
                     - debug
                     - release
                 default: debug
+            executor:
+                type: executor
+                default: linux-std
+            resource_class:
+                type: string
+                default: medium
             with_upload:
                 type: boolean
                 default: false
-        executor: linux-std
-        resource_class: medium
+        executor: << parameters.executor >>
+        resource_class: << parameters.resource_class >>
         steps:
             - checkout
             - run:
@@ -214,7 +220,7 @@ workflows:
             - tests:
                 name: Tests
             - build-linux:
-                name: Build for Linux on << matrix.architecture >> with << matrix.rust_version >> in << matrix.build_mode >> mode
+                name: Build for Linux on << matrix.architecture >> on amd64 with << matrix.rust_version >> in << matrix.build_mode >> mode
                 matrix:
                     parameters:
                         architecture:
@@ -231,14 +237,31 @@ workflows:
                         only:
                             - master
             - build-linux:
+                name: Build for Linux on << matrix.architecture >> on aarch64 with << matrix.rust_version >> in << matrix.build_mode >> mode
+                matrix:
+                    parameters:
+                        architecture:
+                            - ARM
+                            - ARM64
+                        rust_version:
+                            - current
+                            - stable
+                            - beta
+                            - nightly
+                        build_mode:
+                            - debug
+                        resource_class: arm.medium
+                filters:
+                    branches:
+                        only:
+                            - master
+            - build-linux:
                 name: Build for Linux on << matrix.architecture >> with << matrix.rust_version >> in << matrix.build_mode >> mode
                 matrix:
                     parameters:
                         architecture:
                             - x86
                             - x86-64
-                            - ARM
-                            - ARM64
                         rust_version:
                             - current
                             - stable
