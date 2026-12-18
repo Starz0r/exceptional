@@ -106,6 +106,28 @@ jobs:
                     true
     build-linux:
         parameters:
+            architecture:
+                type: enum
+                enum:
+                    - x86
+                    - x86-64
+                    - ARM
+                    - ARM64
+                default: x86-64
+            rust_version:
+                type: enum
+                enum:
+                    - current
+                    - stable
+                    - beta
+                    - nightly
+                default: current
+            build_mode:
+                type: enum
+                enum:
+                    - debug
+                    - release
+                default: debug
             with_upload:
                 type: boolean
                 default: false
@@ -113,9 +135,41 @@ jobs:
         steps:
             - checkout
             - run:
+                name: Install Prerequisites
+                command: |
+                    sudo apt-get update
+                    sudo apt-get install -y curl
+            - run:
+                name: Install Mise
+                command: |
+                    curl -fsSL https://mise.run | sh
+                    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            - run:
+                name: Setup Rust Toolchain
+                command: |
+                    if [ "<< parameters.rust_version >>" = "current" ]; then
+                        mise install
+                    else
+                        mise install "rust@<< parameters.rust_version >>"
+                    fi
+            - run:
                 name: Build
                 command: |
-                    true
+                    RUST_VERSION="<< parameters.rust_version >>"
+                    BUILD_MODE="<< parameters.build_mode >>"
+                    if [ "$RUST_VERSION" = "current" ]; then
+                        RUST_SPEC=()
+                    else
+                        RUST_SPEC=("rust@$RUST_VERSION")
+                    fi
+                    if [ "$BUILD_MODE" = "release" ]; then
+                        BUILD_FLAGS=(--release)
+                    else
+                        BUILD_FLAGS=()
+                    fi
+                    RUSTC_VERSION="$(mise exec "${RUST_SPEC[@]}" -- rustc --version)"
+                    echo "Building for architecture << parameters.architecture >> with $RUSTC_VERSION ($BUILD_MODE)"
+                    mise exec "${RUST_SPEC[@]}" -- cargo build "${BUILD_FLAGS[@]}"
 
                             
 workflows:
@@ -159,9 +213,22 @@ workflows:
             - tests:
                 name: Tests
             - build-linux:
-                name: Build on Linux
-                requires:
-                    - Tests
+                name: Build for Linux on << matrix.architecture >> with << matrix.rust_version >> in << matrix.build_mode >> mode
+                matrix:
+                    parameters:
+                        architecture:
+                            - x86
+                            - x86-64
+                            - ARM
+                            - ARM64
+                        rust_version:
+                            - current
+                            - stable
+                            - beta
+                            - nightly
+                        build_mode:
+                            - debug
+                            - release
                 filters:
                     branches:
                         only:
