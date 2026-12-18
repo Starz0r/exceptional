@@ -1,0 +1,164 @@
+version: 2.1
+
+orbs:
+  rust: circleci/rust@2.0.0
+
+executors:
+  linux-minimal:
+    working_directory: /tmp/workspace0
+    docker:
+      - image: alpine:3.10.9
+  linux-std:
+    working_directory: /tmp/workspace0
+    machine:
+        image: ubuntu-2204:2022.10.2
+
+jobs:
+    harper-lint:
+        executor: linux-minimal
+        resource_class: small
+        steps:
+            - checkout
+            - run:
+                name: Refresh Package List
+                command: apk update
+            - run:
+                name: Update System Packages
+                command: apk upgrade
+            - run:
+                name: Install wget
+                command: apk add wget ca-certificates
+            - run:
+                name: Install Harper CLI
+                command: |
+                    wget https://github.com/Automattic/harper/releases/download/v0.47.0/harper-cli-x86_64-unknown-linux-musl.tar.gz --output-document harper.tar.gz
+                    tar -xvzf ./harper.tar.gz -C /usr/bin/
+                    chmod +x /usr/bin/harper-cli
+            - run:
+                name: Run Harper lint
+                command: |
+                    for f in ./src/*
+                    do
+                        harper-cli lint "$f" || true
+                    done
+    semgrep-full-scan-code:
+        docker:
+            - image: semgrep/semgrep:1.136.0
+        resource_class: medium+
+        steps:
+            - checkout
+            - run:
+                    name: "Semgrep Full Scan (Code)"
+                    command: semgrep ci --code --max-memory 5120 --optimizations=all --oss-only --timeout 60 --timeout-threshold 3
+    semgrep-full-scan-supplychain:
+        docker:
+            - image: semgrep/semgrep:1.136.0
+        resource_class: xlarge
+        steps:
+            - checkout
+            - run:
+                    name: "Semgrep Full Scan (Supply Chain)"
+                    command: semgrep ci --supply-chain --max-memory 7168 --optimizations=all --oss-only --timeout 60 --timeout-threshold 3
+    semgrep-diff-scan-code:
+        parameters:
+            default_branch:
+                type: string
+                # Replace main with the repository default branch if different.
+                default: master
+        docker:
+            - image: semgrep/semgrep:1.136.0
+        resource_class: medium+
+        steps:
+            - checkout
+            - run:
+                    name: Semgrep Differential Scan (Code)
+                    environment:
+                        SEMGREP_BASELINE_REF: << parameters.default_branch >>
+                    command: semgrep ci --code
+    semgrep-diff-scan-supplychain:
+        parameters:
+            default_branch:
+                type: string
+                # Replace main with the repository default branch if different.
+                default: master
+        docker:
+            - image: semgrep/semgrep:1.136.0
+        resource_class: medium+
+        steps:
+            - checkout
+            - run:
+                    name: Semgrep Differential Scan (Supply Chain)
+                    environment:
+                        SEMGREP_BASELINE_REF: << parameters.default_branch >>
+                    command: semgrep ci --supply-chain
+    tests:
+        executor: linux-std
+        resource_class: small
+        steps:
+            - checkout
+            - run:
+                name: Get Configuration
+                command: |
+                    true
+    build-linux:
+        parameters:
+            with_upload:
+                type: boolean
+                default: false
+        executor: linux-std
+        steps:
+            - checkout
+            - run:
+                name: Build
+                command: |
+                    true
+
+                            
+workflows:
+    version: 2.0
+    check:
+      jobs:
+          - harper-lint:
+              name: Harper grammar checker
+    analysis:
+        jobs:
+            - semgrep-full-scan-code:
+                name: Semgrep Scan (Code) - Full
+                filters:
+                    branches:
+                        only: master
+                context:
+                    - semgrep
+            - semgrep-full-scan-supplychain:
+                name: Semgrep Scan (Supply Chain) - Full
+                filters:
+                    branches:
+                        only: master
+                context:
+                    - semgrep
+            - semgrep-diff-scan-code:
+                name: Semgrep Scan (Code) - Diff
+                filters:
+                    branches:
+                        ignore: master
+                context:
+                    - semgrep
+            - semgrep-diff-scan-supplychain:
+                name: Semgrep Scan (Supply Chain) - Diff
+                filters:
+                    branches:
+                        ignore: master
+                context:
+                    - semgrep
+    integration:
+        jobs:
+            - tests:
+                name: Tests
+            - build-linux:
+                name: Build on Linux
+                requires:
+                    - Tests
+                filters:
+                    branches:
+                        only:
+                            - master
