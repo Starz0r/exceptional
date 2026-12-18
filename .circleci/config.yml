@@ -12,6 +12,10 @@ executors:
     working_directory: /tmp/workspace0
     machine:
         image: ubuntu-2204:2022.10.2
+  docker:
+    working_directory: /tmp/workspace0
+    docker:
+      - image: docker:20.10.1
 
 jobs:
     harper-lint:
