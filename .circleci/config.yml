@@ -47,7 +47,7 @@ jobs:
                     done
     semgrep-full-scan-code:
         docker:
-            - image: semgrep/semgrep:1.136.0
+            - image: semgrep/semgrep:1.137.0
         resource_class: medium+
         steps:
             - checkout
@@ -56,7 +56,7 @@ jobs:
                     command: semgrep ci --code --max-memory 5120 --optimizations=all --oss-only --timeout 60 --timeout-threshold 3
     semgrep-full-scan-supplychain:
         docker:
-            - image: semgrep/semgrep:1.136.0
+            - image: semgrep/semgrep:1.137.0
         resource_class: large
         steps:
             - checkout
@@ -70,7 +70,7 @@ jobs:
                 # Replace main with the repository default branch if different.
                 default: master
         docker:
-            - image: semgrep/semgrep:1.136.0
+            - image: semgrep/semgrep:1.137.0
         resource_class: medium+
         steps:
             - checkout
@@ -86,7 +86,7 @@ jobs:
                 # Replace main with the repository default branch if different.
                 default: master
         docker:
-            - image: semgrep/semgrep:1.136.0
+            - image: semgrep/semgrep:1.137.0
         resource_class: large
         steps:
             - checkout
