@@ -400,7 +400,7 @@ dependencies = [
  "glob",
  "oxc_allocator 0.6.0",
  "oxc_ast 0.7.0",
- "oxc_diagnostics",
+ "oxc_diagnostics 0.6.0",
  "oxc_parser",
  "oxc_resolver",
  "oxc_semantic",
@@ -776,6 +776,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_diagnostics"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bce10dcbf94295e0cb596e1bd7a2ae1dd42fd1f1a21b1c533ab295034b1a541"
+dependencies = [
+ "is-terminal",
+ "miette",
+ "owo-colors",
+ "textwrap",
+ "thiserror",
+ "unicode-width",
+]
+
+[[package]]
 name = "oxc_index"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -797,20 +811,21 @@ dependencies = [
 
 [[package]]
 name = "oxc_parser"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7e709b2b30211728f0ffb2275649b6d82372f7c1aabb173cf2768efd8e94874"
+checksum = "c720bd3139812d834082836f61bb0d9952afef9d627131181251ff7c9edc3ddc"
 dependencies = [
  "assert-unchecked",
  "bitflags 2.4.2",
  "num-bigint",
- "oxc_allocator 0.6.0",
- "oxc_ast 0.6.0",
- "oxc_diagnostics",
- "oxc_index 0.6.0",
- "oxc_span 0.6.0",
- "oxc_syntax 0.6.0",
+ "oxc_allocator 0.7.0",
+ "oxc_ast 0.7.0",
+ "oxc_diagnostics 0.7.0",
+ "oxc_index 0.7.0",
+ "oxc_span 0.7.0",
+ "oxc_syntax 0.7.0",
  "rustc-hash",
+ "seq-macro",
 ]
 
 [[package]]
@@ -841,7 +856,7 @@ dependencies = [
  "itertools",
  "oxc_allocator 0.6.0",
  "oxc_ast 0.6.0",
- "oxc_diagnostics",
+ "oxc_diagnostics 0.6.0",
  "oxc_index 0.6.0",
  "oxc_span 0.6.0",
  "oxc_syntax 0.6.0",
@@ -1121,6 +1136,12 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "seq-macro"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
 
 [[package]]
 name = "serde"
