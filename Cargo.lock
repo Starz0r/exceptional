@@ -398,7 +398,7 @@ dependencies = [
  "clap",
  "comment-parser",
  "glob",
- "oxc_allocator 0.6.0",
+ "oxc_allocator 0.7.0",
  "oxc_ast 0.7.0",
  "oxc_diagnostics",
  "oxc_parser",
