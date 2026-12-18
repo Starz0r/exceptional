@@ -132,6 +132,7 @@ jobs:
                 type: boolean
                 default: false
         executor: linux-std
+        resource_class: medium
         steps:
             - checkout
             - run:
