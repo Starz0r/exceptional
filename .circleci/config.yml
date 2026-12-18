@@ -97,7 +97,7 @@ jobs:
                     command: semgrep ci --supply-chain
     tests:
         executor: linux-std
-        resource_class: small
+        resource_class: medium.gen2
         steps:
             - checkout
             - run:
