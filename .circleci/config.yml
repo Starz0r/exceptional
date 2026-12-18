@@ -57,7 +57,7 @@ jobs:
     semgrep-full-scan-supplychain:
         docker:
             - image: semgrep/semgrep:1.136.0
-        resource_class: xlarge
+        resource_class: medium+
         steps:
             - checkout
             - run:
