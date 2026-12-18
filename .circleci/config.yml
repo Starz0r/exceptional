@@ -95,15 +95,6 @@ jobs:
                     environment:
                         SEMGREP_BASELINE_REF: << parameters.default_branch >>
                     command: semgrep ci --supply-chain
-    tests:
-        executor: linux-std
-        resource_class: medium
-        steps:
-            - checkout
-            - run:
-                name: Get Configuration
-                command: |
-                    true
     build-linux:
         parameters:
             architecture:
@@ -137,6 +128,9 @@ jobs:
             with_upload:
                 type: boolean
                 default: false
+            with_tests:
+                type: boolean
+                default: false
         executor: << parameters.executor >>
         resource_class: << parameters.resource_class >>
         steps:
@@ -157,7 +151,7 @@ jobs:
                     if [ "<< parameters.rust_version >>" = "current" ]; then
                         mise install
                     else
-                        mise install "rust@<< parameters.rust_version >>"
+                        mise install "rust@<< parameters.rust_version >>" cargo-nextest
                     fi
             - restore_cache:
                 keys:
@@ -185,6 +179,27 @@ jobs:
                 paths:
                     - ~/.cargo
                     - target
+            - when:
+                condition: << parameters.with_tests >>
+                steps:
+                    - run:
+                        name: Run Tests
+                        command: |
+                            RUST_VERSION="<< parameters.rust_version >>"
+                            BUILD_MODE="<< parameters.build_mode >>"
+                            if [ "$RUST_VERSION" = "current" ]; then
+                                RUST_SPEC=()
+                            else
+                                RUST_SPEC=("rust@$RUST_VERSION")
+                            fi
+                            if [ "$BUILD_MODE" = "release" ]; then
+                                BUILD_FLAGS=(--release)
+                            else
+                                BUILD_FLAGS=()
+                            fi
+                            mise exec "${RUST_SPEC[@]}" -- cargo nextest run --profile ci "${BUILD_FLAGS[@]}"
+                    - store_test_results:
+                        path: junit.xml
 
                             
 workflows:
@@ -225,13 +240,12 @@ workflows:
                     - semgrep
     integration:
         jobs:
-            - tests:
-                name: Tests
             - build-linux:
                 name: Build for Linux on << matrix.architecture >> on amd64 with << matrix.rust_version >> in << matrix.build_mode >> mode
                 matrix:
                     parameters:
                         architecture:
+                            - x86
                             - x86-64
                         rust_version:
                             - current
@@ -240,6 +254,8 @@ workflows:
                             - nightly
                         build_mode:
                             - debug
+                        with_tests:
+                            - true
                 filters:
                     branches:
                         only:
@@ -258,8 +274,10 @@ workflows:
                             - nightly
                         build_mode:
                             - debug
-                        resource_class: 
+                        resource_class:
                             - arm.medium
+                        with_tests:
+                            - true
                 filters:
                     branches:
                         only:
