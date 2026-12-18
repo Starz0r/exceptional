@@ -24,7 +24,7 @@ harness = false
 
 [dependencies]
 clap = { version = "=4.4.0", features = ["derive"] }
-oxc_allocator = "=0.6.0"
+oxc_allocator = "=0.7.0"
 oxc_ast = "=0.7.0"
 oxc_diagnostics = "=0.6.0"
 oxc_parser = "=0.6.0"
