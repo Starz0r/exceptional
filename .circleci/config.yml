@@ -133,6 +133,8 @@ jobs:
                 default: false
         executor: << parameters.executor >>
         resource_class: << parameters.resource_class >>
+        retention:
+            caches: 1d
         steps:
             - checkout
             - run:
