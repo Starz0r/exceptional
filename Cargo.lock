@@ -429,19 +429,19 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "exceptional"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "comment-parser",
  "glob",
- "oxc_allocator",
- "oxc_ast",
+ "oxc_allocator 0.6.0",
+ "oxc_ast 0.7.0",
  "oxc_diagnostics",
  "oxc_parser",
  "oxc_resolver",
  "oxc_semantic",
- "oxc_span",
- "oxc_syntax",
+ "oxc_span 0.6.0",
+ "oxc_syntax 0.6.0",
  "package-json",
  "pnp",
 ]
@@ -560,6 +560,12 @@ dependencies = [
  "hashbrown 0.14.5",
  "serde",
 ]
+
+[[package]]
+name = "inlinable_string"
+version = "0.1.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8fae54786f62fb2918dcfae3d568594e50eb9b5c25bf04371af6fe7516452fb"
 
 [[package]]
 name = "is-terminal"
@@ -747,6 +753,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_allocator"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "542161b2e0e9cb0e6392364fc95df13a90ce422bf47a799c009950291af69ea0"
+dependencies = [
+ "bumpalo",
+ "serde",
+]
+
+[[package]]
 name = "oxc_ast"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -755,10 +771,24 @@ dependencies = [
  "bitflags 2.4.2",
  "num-bigint",
  "num-traits",
- "oxc_allocator",
- "oxc_index",
- "oxc_span",
- "oxc_syntax",
+ "oxc_allocator 0.6.0",
+ "oxc_index 0.6.0",
+ "oxc_span 0.6.0",
+ "oxc_syntax 0.6.0",
+]
+
+[[package]]
+name = "oxc_ast"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07ec1e657f086d1088ff6e56ca39b07221a1bddc3b4a2a067d9e027ecc7504b6"
+dependencies = [
+ "bitflags 2.4.2",
+ "num-bigint",
+ "oxc_allocator 0.7.0",
+ "oxc_index 0.7.0",
+ "oxc_span 0.7.0",
+ "oxc_syntax 0.7.0",
 ]
 
 [[package]]
@@ -786,6 +816,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_index"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40010087baea83ffaa0b6bd78c27461f7074607db79e0589bfbb67a3ff6966e9"
+dependencies = [
+ "index_vec",
+ "static_assertions",
+]
+
+[[package]]
 name = "oxc_parser"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -794,12 +834,12 @@ dependencies = [
  "assert-unchecked",
  "bitflags 2.4.2",
  "num-bigint",
- "oxc_allocator",
- "oxc_ast",
+ "oxc_allocator 0.6.0",
+ "oxc_ast 0.6.0",
  "oxc_diagnostics",
- "oxc_index",
- "oxc_span",
- "oxc_syntax",
+ "oxc_index 0.6.0",
+ "oxc_span 0.6.0",
+ "oxc_syntax 0.6.0",
  "rustc-hash",
 ]
 
@@ -829,12 +869,12 @@ checksum = "8b397e3d3f6846e9428ab387815583f88e0128cad9d61826faca5abb47d7c734"
 dependencies = [
  "indexmap 2.2.6",
  "itertools",
- "oxc_allocator",
- "oxc_ast",
+ "oxc_allocator 0.6.0",
+ "oxc_ast 0.6.0",
  "oxc_diagnostics",
- "oxc_index",
- "oxc_span",
- "oxc_syntax",
+ "oxc_index 0.6.0",
+ "oxc_span 0.6.0",
+ "oxc_syntax 0.6.0",
  "petgraph",
  "phf",
  "rustc-hash",
@@ -851,6 +891,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_span"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34b4e2dc74ec8ac6618888d4dd4b42170d100790543d8323c10dc05f7d7f170e"
+dependencies = [
+ "inlinable_string",
+ "miette",
+]
+
+[[package]]
 name = "oxc_syntax"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -859,8 +909,24 @@ dependencies = [
  "bitflags 2.4.2",
  "dashmap",
  "indexmap 2.2.6",
- "oxc_index",
- "oxc_span",
+ "oxc_index 0.6.0",
+ "oxc_span 0.6.0",
+ "phf",
+ "rustc-hash",
+ "unicode-id-start",
+]
+
+[[package]]
+name = "oxc_syntax"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74e0b4383e00cd2069c424fb16265fbd3aeac102ef314d300c66ce7252a9b122"
+dependencies = [
+ "bitflags 2.4.2",
+ "dashmap",
+ "indexmap 2.2.6",
+ "oxc_index 0.7.0",
+ "oxc_span 0.7.0",
  "phf",
  "rustc-hash",
  "unicode-id-start",
