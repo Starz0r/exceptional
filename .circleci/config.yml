@@ -157,7 +157,7 @@ jobs:
                     fi
             - restore_cache:
                 keys:
-                    - cargo-linux-<< parameters.rust_version >>-{{ checksum "Cargo.lock" }}
+                    - cargo-v1-linux-<< parameters.architecture >>-{{ checksum "Cargo.lock" }}
             - run:
                 name: Build
                 command: |
@@ -177,7 +177,7 @@ jobs:
                     echo "Building for architecture << parameters.architecture >> with $RUSTC_VERSION ($BUILD_MODE)"
                     mise exec "${RUST_SPEC[@]}" -- cargo build "${BUILD_FLAGS[@]}"
             - save_cache:
-                key: cargo-linux-<< parameters.rust_version >>-{{ checksum "Cargo.lock" }}
+                key: cargo-v1-linux-<< parameters.architecture >>-{{ checksum "Cargo.lock" }}
                 paths:
                     - ~/.cargo
                     - target
