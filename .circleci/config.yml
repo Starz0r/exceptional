@@ -250,7 +250,8 @@ workflows:
                             - nightly
                         build_mode:
                             - debug
-                        resource_class: arm.medium
+                        resource_class: 
+                            - arm.medium
                 filters:
                     branches:
                         only:
