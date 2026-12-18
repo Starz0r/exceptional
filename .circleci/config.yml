@@ -15,7 +15,7 @@ executors:
   docker:
     working_directory: /tmp/workspace0
     docker:
-      - image: docker:20.10.1
+      - image: docker:20.10.2
 
 jobs:
     harper-lint:
