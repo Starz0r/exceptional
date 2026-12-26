@@ -400,7 +400,7 @@ dependencies = [
  "glob",
  "oxc_allocator 0.7.0",
  "oxc_ast 0.7.0",
- "oxc_diagnostics 0.7.0",
+ "oxc_diagnostics 0.8.0",
  "oxc_parser",
  "oxc_resolver",
  "oxc_semantic",
@@ -777,9 +777,9 @@ dependencies = [
 
 [[package]]
 name = "oxc_diagnostics"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bce10dcbf94295e0cb596e1bd7a2ae1dd42fd1f1a21b1c533ab295034b1a541"
+checksum = "0d76d233a86bcdf193bc4789d95eddfb3e2361cf949f7c1f99925eb41b693484"
 dependencies = [
  "is-terminal",
  "miette",
