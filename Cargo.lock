@@ -1013,9 +1013,9 @@ checksum = "8afb450f006bf6385ca15ef45d71d2288452bc3683ce2e2cacc0d18e4be60b58"
 
 [[package]]
 name = "pnp"
-version = "0.7.2"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83768d2d8afae0a73828350aff1315c228f2cffb88737086f9a18ba8da447a5e"
+checksum = "7150a4130488ae3a46f9f744f5c5dd45bc751016cb46d18b45c015ffc5ce3cdc"
 dependencies = [
  "arca",
  "byteorder",
