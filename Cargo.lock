@@ -378,7 +378,7 @@ dependencies = [
  "glob",
  "oxc_allocator",
  "oxc_ast",
- "oxc_diagnostics",
+ "oxc_diagnostics 0.8.0",
  "oxc_parser",
  "oxc_resolver",
  "oxc_semantic",
@@ -729,6 +729,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_diagnostics"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d76d233a86bcdf193bc4789d95eddfb3e2361cf949f7c1f99925eb41b693484"
+dependencies = [
+ "is-terminal",
+ "miette",
+ "owo-colors",
+ "textwrap",
+ "thiserror",
+ "unicode-width",
+]
+
+[[package]]
 name = "oxc_index"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -749,7 +763,7 @@ dependencies = [
  "num-bigint",
  "oxc_allocator",
  "oxc_ast",
- "oxc_diagnostics",
+ "oxc_diagnostics 0.7.0",
  "oxc_index",
  "oxc_span",
  "oxc_syntax",
@@ -785,7 +799,7 @@ dependencies = [
  "itertools",
  "oxc_allocator",
  "oxc_ast",
- "oxc_diagnostics",
+ "oxc_diagnostics 0.7.0",
  "oxc_index",
  "oxc_span",
  "oxc_syntax",
