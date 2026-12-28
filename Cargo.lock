@@ -382,7 +382,7 @@ dependencies = [
  "oxc_parser",
  "oxc_resolver",
  "oxc_semantic",
- "oxc_span",
+ "oxc_span 0.8.0",
  "oxc_syntax",
  "package-json",
  "pnp",
@@ -710,7 +710,7 @@ dependencies = [
  "num-bigint",
  "oxc_allocator",
  "oxc_index",
- "oxc_span",
+ "oxc_span 0.7.0",
  "oxc_syntax",
 ]
 
@@ -751,7 +751,7 @@ dependencies = [
  "oxc_ast",
  "oxc_diagnostics",
  "oxc_index",
- "oxc_span",
+ "oxc_span 0.7.0",
  "oxc_syntax",
  "rustc-hash",
  "seq-macro",
@@ -787,7 +787,7 @@ dependencies = [
  "oxc_ast",
  "oxc_diagnostics",
  "oxc_index",
- "oxc_span",
+ "oxc_span 0.7.0",
  "oxc_syntax",
  "petgraph",
  "phf",
@@ -805,6 +805,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_span"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6514e708fd900c2dfe92c80597113ca25827c08dcf2aeba90c630b83accd7395"
+dependencies = [
+ "inlinable_string",
+ "miette",
+]
+
+[[package]]
 name = "oxc_syntax"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -814,7 +824,7 @@ dependencies = [
  "dashmap",
  "indexmap 2.2.6",
  "oxc_index",
- "oxc_span",
+ "oxc_span 0.7.0",
  "phf",
  "rustc-hash",
  "unicode-id-start",
